@@ -6,14 +6,14 @@ Integrantes: Sebastián Bonilla, Paulo Araya, Andrés Rojas.
 
 ## Requisitos
 
-- Linux con Python `>= 3.10` (`python3 --version`).
-- Dependencias en `requirements.txt`: NumPy, Pandas, SciPy y Matplotlib.
+- Linux con Python 3.12 (`python3 --version`), que es la versión con la que se probó.
+- Dependencias en `requirements.txt` (versiones fijas): NumPy, Pandas, SciPy y Matplotlib.
 
 ## Instalación
 
+Desde la carpeta raíz del repositorio:
+
 ```bash
-git clone <url-del-repositorio>
-cd pc-lab2-pipeline
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -31,7 +31,6 @@ python3 main.py --input ./data --output ./results
 | `--output` | Carpeta de salida | `./results` |
 | `--fps` | Reemplaza la frecuencia de muestreo indicada en cada archivo | la del archivo |
 | `--k` | Vecinos usados para el espaciamiento medio | `10` |
-| `--fraccion-prueba` | Fracción de peatones de cada experimento reservada para evaluar los modelos | `0.3` |
 | `--repeticiones` | Repeticiones de la medición de tiempos | `5` |
 
 Cada archivo de `data/` es un experimento. Su encabezado indica el nombre (`# description:`) y la frecuencia de muestreo (`# framerate:`), y luego viene una fila por observación con las columnas `PersID Frame X Y Z`. Los archivos entregados indican 25 fps, y ese valor es el que se usa salvo que se pase `--fps`.
@@ -44,12 +43,12 @@ La ejecución completa tarda alrededor de un minuto y no requiere pasos manuales
 | --- | --- | --- |
 | Carga | `stages/carga.py` | Lee los archivos a un DataFrame de Pandas |
 | Preparación | `stages/preparacion.py` | Valida (orden, duplicados, frames faltantes, límites, peatones con una sola observación) y calcula con NumPy distancia, Δt, rapidez, instante medio y variación de rapidez |
-| Análisis individual | `stages/individual.py` | Indicadores por peatón con `groupby` |
+| Análisis individual | `stages/individual.py` | Indicadores por peatón y detenciones (del Laboratorio 1) con `groupby` |
 | Comparación de implementaciones | `stages/implementaciones.py` | Compara la distancia total del Laboratorio 1 (bucle sobre `Trayectoria`) con la versión vectorizada |
 | Estadística | `stages/estadistica.py` | Estadística descriptiva, atípicos por IQR y media móvil por trayectoria |
-| Análisis espacial | `stages/espacial.py` | Flujo de cruce, densidad, flujo específico q = ρv, series temporales y mapas de ocupación |
+| Análisis espacial | `stages/espacial.py` | Flujo de cruce, densidad, flujo específico q = ρv, series temporales, zonas (del Laboratorio 1) y mapas de ocupación |
 | Espaciamiento | `stages/vecinos.py` | Espaciamiento medio a los 10 vecinos más cercanos con `cKDTree` |
-| Modelado | `stages/modelado.py` | Ajuste lineal y de Weidmann con `curve_fit`, errores estándar, IC 95 % y evaluación en datos reservados |
+| Modelado | `stages/modelado.py` | Ajuste lineal y de Weidmann con `curve_fit`, errores estándar, IC 95 % y validación dejando fuera un experimento a la vez |
 | Comparación | `stages/colectivo.py` | Resumen por experimento |
 | Exportación y gráficos | `stages/exportacion.py`, `stages/visualizacion.py` | CSV, configuración y PNG |
 
@@ -68,9 +67,10 @@ La ejecución completa tarda alrededor de un minuto y no requiere pasos manuales
 | `suavizado.csv` | Efecto de cada ventana de media móvil |
 | `series_tiempo.csv` | Densidad, rapidez, flujo de cruce y flujo específico en ventanas de 5 s |
 | `flujo_densidad.csv` | Flujo y densidad de cada experimento |
+| `resultados_zonas.csv` | Peatones, rapidez y tiempo medio en tramos de 1 m del corredor |
 | `ocupacion_celdas.csv` | Observaciones y rapidez media por celda |
-| `pares_modelo.csv` | Pares (s̄10, v), conjunto de ajuste o prueba, predicciones y residuos |
+| `pares_modelo.csv` | Pares (s̄10, v), predicciones, residuos y predicciones con el experimento excluido |
 | `parametros_modelos.csv` | Parámetros, errores estándar e IC 95 % |
-| `metricas_modelos.csv` | MSE, RMSE y R² en ajuste y prueba |
+| `metricas_modelos.csv` | MSE, RMSE y R² en el ajuste y con el experimento excluido |
 | `resumen_experimentos.csv` | Comparación entre experimentos |
 | `graficos/*.png` | Las ocho visualizaciones pedidas |

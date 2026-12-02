@@ -21,6 +21,7 @@
     5.0
   ],
   "ventana_serie": 5.0,
+  "ancho_zona": 1.0,
   "ventana_velocidad": 1.0,
   "ventanas_suavizado": [
     5,
@@ -30,7 +31,6 @@
   "tamano_celda": 0.25,
   "k_vecinos": 10,
   "intervalo_modelo": 1.0,
-  "fraccion_prueba": 0.3,
   "repeticiones_tiempo": 5,
   "experimentos_destacados": [
     "UNI_CORR_500_01",
