@@ -180,20 +180,25 @@ class Visualizacion(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]):
 
     def _residuos(self, resultado, contexto, destacados) -> plt.Figure:
         pares = resultado.pares
-        figura, ejes = plt.subplots(1, 2, figsize=(13, 4.5), sharey=True, layout="constrained")
+        figura, ejes = plt.subplots(2, 2, figsize=(13, 8.5), sharex=True, sharey=True, layout="constrained")
         bordes = np.arange(0.4, 3.01, 0.1)
-        for eje, modelo, titulo in zip(ejes, ("lineal", "weidmann"), ("Modelo lineal", "Modelo de Weidmann")):
-            residuo = pares[f"residuo_{modelo}"]
-            eje.hexbin(pares["s10"], residuo, gridsize=70, bins="log", cmap="Greys", extent=(0.4, 3.0, -1.5, 1.5))
-            centros, medias = medias_por_tramo(pares["s10"], residuo, bordes)
-            eje.plot(centros, medias, "o-", color="tab:red", ms=3, label="Residuo medio por tramo")
-            eje.axhline(0, color="k", lw=1)
-            eje.set_title(titulo)
+        filas = [("Ajuste con todos los experimentos", "residuo_{}"),
+                 ("Predicción con el experimento excluido", "v_{}_validacion")]
+        for fila, (etiqueta_fila, columna) in enumerate(filas):
+            for eje, modelo, titulo in zip(ejes[fila], ("lineal", "weidmann"), ("Modelo lineal", "Modelo de Weidmann")):
+                valores = pares[columna.format(modelo)]
+                residuo = valores if fila == 0 else pares["v"] - valores
+                eje.hexbin(pares["s10"], residuo, gridsize=70, bins="log", cmap="Greys", extent=(0.4, 3.0, -1.5, 1.5))
+                centros, medias = medias_por_tramo(pares["s10"], residuo, bordes)
+                eje.plot(centros, medias, "o-", color="tab:red", ms=3, label="Residuo medio por tramo")
+                eje.axhline(0, color="k", lw=1)
+                eje.set_title(f"{titulo}: {etiqueta_fila.lower()}")
+                eje.set_xlim(0.4, 3.0)
+                eje.set_ylim(-1.5, 1.5)
+                eje.legend(fontsize=8)
+            ejes[fila, 0].set_ylabel("Residuo v − v̂ (m/s)")
+        for eje in ejes[1]:
             eje.set_xlabel("s̄10 (m)")
-            eje.set_xlim(0.4, 3.0)
-            eje.set_ylim(-1.5, 1.5)
-            eje.legend(fontsize=8)
-        ejes[0].set_ylabel("Residuo v − v̂ (m/s)")
         figura.suptitle("Residuos frente al espaciamiento medio")
         return figura
 

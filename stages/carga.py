@@ -20,6 +20,7 @@ class CargaExperimentos(EtapaPipeline[None, ResultadoAnalisis]):
             raise FileNotFoundError(f"No hay archivos en {contexto.ruta_entrada}")
         tablas = []
         fps: dict[str, float] = {}
+        descartadas: dict[str, int] = {}
         for archivo in archivos:
             nombre, fps_archivo = self._leer_encabezado(archivo)
             fps[nombre] = contexto.fps if contexto.fps is not None else fps_archivo
@@ -27,11 +28,18 @@ class CargaExperimentos(EtapaPipeline[None, ResultadoAnalisis]):
                 archivo, sep=r"\s+", comment="#", header=None, names=COLUMNAS,
                 on_bad_lines="warn",
             ).apply(pd.to_numeric, errors="coerce")
+            descartadas[nombre] = self._contar_lineas(archivo) - len(datos)
             datos.insert(0, "experimento", nombre)
             tablas.append(datos)
             print(f"{nombre}: {len(datos)} filas, {fps[nombre]} fps")
         observaciones = pd.concat(tablas, ignore_index=True)
-        return ResultadoAnalisis(observaciones=observaciones, fps=fps)
+        return ResultadoAnalisis(
+            observaciones=observaciones, fps=fps, lineas_descartadas=descartadas
+        )
+
+    def _contar_lineas(self, archivo: Path) -> int:
+        with archivo.open() as arch:
+            return sum(1 for linea in arch if linea.strip() and not linea.startswith("#"))
 
     def _leer_encabezado(self, archivo: Path) -> tuple[str, float]:
         nombre, fps = archivo.stem, None

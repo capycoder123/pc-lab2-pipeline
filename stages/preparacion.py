@@ -18,6 +18,7 @@ class PreparacionTrayectorias(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis
         datos["t"] = datos["FRAME"] / fps
         self._derivar(datos, fps)
         self._velocidad_centrada(datos, fps, contexto.ventana_velocidad)
+        validacion.insert(1, "lineas_mal_formadas", pd.Series(resultado.lineas_descartadas))
         validacion["fps"] = pd.Series(resultado.fps)
         resultado.observaciones = datos
         resultado.validacion = validacion.reset_index(names="experimento")

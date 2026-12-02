@@ -6,7 +6,7 @@ from pathlib import Path
 
 @dataclass
 class ContextoPipeline:
-    """Contiene únicamente las opciones de ejecución del programa."""
+    """Contiene las opciones de ejecución y los parámetros del análisis."""
 
     ruta_entrada: Path
     ruta_salida: Path

@@ -21,6 +21,9 @@ class Modelo(ABC):
     def inicial(self, s: np.ndarray, v: np.ndarray) -> tuple[list[float], tuple]: ...
 
     def ajustar(self, s: np.ndarray, v: np.ndarray) -> pd.DataFrame:
+        if len(s) <= len(self.parametros):
+            print(f"Ajuste {self.nombre} omitido: {len(s)} pares")
+            return pd.DataFrame({"parametro": self.parametros, "valor": np.nan})
         p0, (inferior, superior) = self.inicial(s, v)
         inferior = np.broadcast_to(inferior, len(p0)).astype(float)
         superior = np.broadcast_to(superior, len(p0)).astype(float)
@@ -35,9 +38,8 @@ class Modelo(ABC):
         ic_inferior, ic_superior = theta - 1.96 * error, theta + 1.96 * error
         en_limite = np.isclose(theta, inferior, atol=1e-4) | np.isclose(theta, superior, atol=1e-4)
         ic_valido = (
-            np.isfinite(error) & ~en_limite.any()
-            & (ic_inferior >= inferior) & (ic_superior <= superior)
-        )
+            np.isfinite(error) & (ic_inferior >= inferior) & (ic_superior <= superior)
+        ).all() & ~en_limite.any()
         return pd.DataFrame({
             "parametro": self.parametros,
             "valor": theta,
@@ -45,7 +47,7 @@ class Modelo(ABC):
             "error_estandar": error,
             "ic95_inferior": ic_inferior,
             "ic95_superior": ic_superior,
-            "ic_valido": ic_valido,
+            "ic_valido": np.full(len(theta), ic_valido),
         })
 
 
@@ -123,6 +125,9 @@ class ModeladoEspaciamiento(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis])
 
     def _validacion_cruzada(self, pares: pd.DataFrame, modelo: Modelo) -> pd.Series:
         prediccion = pd.Series(np.nan, index=pares.index)
+        if pares["experimento"].nunique() < 2:
+            print("Validación cruzada omitida: se necesitan al menos dos experimentos")
+            return prediccion
         for nombre in pares["experimento"].unique():
             prueba = pares["experimento"] == nombre
             ajuste = modelo.ajustar(pares.loc[~prueba, "s10"].to_numpy(), pares.loc[~prueba, "v"].to_numpy())

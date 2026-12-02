@@ -8,6 +8,7 @@ import pandas as pd
 class ResultadoAnalisis:
     observaciones: pd.DataFrame
     fps: dict[str, float]
+    lineas_descartadas: dict[str, int] = field(default_factory=dict)
     validacion: pd.DataFrame | None = None
     individuales: pd.DataFrame | None = None
     implementaciones: pd.DataFrame | None = None
