@@ -1,13 +1,23 @@
-"""Resultados de los análisis realizados sobre varios experimentos."""
+from dataclasses import dataclass, field
 
-from dataclasses import dataclass
-
-from .experimento import Experimento
+import numpy as np
+import pandas as pd
 
 
 @dataclass
 class ResultadoAnalisis:
-    """Conserva los experimentos y los resultados de su comparación."""
-
-    experimentos: list[Experimento]
-    comparacion: dict[str, float]
+    observaciones: pd.DataFrame
+    fps: dict[str, float]
+    validacion: pd.DataFrame | None = None
+    individuales: pd.DataFrame | None = None
+    implementaciones: pd.DataFrame | None = None
+    estadisticas: pd.DataFrame | None = None
+    atipicos: pd.DataFrame | None = None
+    suavizado: pd.DataFrame | None = None
+    series: pd.DataFrame | None = None
+    flujo: pd.DataFrame | None = None
+    ocupacion: dict[str, dict[str, np.ndarray]] = field(default_factory=dict)
+    pares: pd.DataFrame | None = None
+    parametros: pd.DataFrame | None = None
+    metricas: pd.DataFrame | None = None
+    resumen: pd.DataFrame | None = None

@@ -1,76 +1,48 @@
-"""Etapa de carga de varios experimentos."""
-
 from pathlib import Path
 
-from models.experimento import Experimento
-from models.trayectoria import Trayectoria
+import pandas as pd
+
+from models.resultado_analisis import ResultadoAnalisis
 from pipeline.contexto import ContextoPipeline
 from pipeline.etapa import EtapaPipeline
 
-from models.observacion import Observacion
+COLUMNAS = ["ID", "FRAME", "X", "Y", "Z"]
 
 
-class CargaExperimentos(EtapaPipeline[None, list[Experimento]]):
-    """Carga una colección de experimentos desde la ruta configurada."""
+class CargaExperimentos(EtapaPipeline[None, ResultadoAnalisis]):
 
-
-    def crear_observacion(self, p: list[str]) -> Observacion:
-
-        return Observacion(int(p[0]), int(p[1]), float(p[2]), float(p[3]), float(p[4]))
-
-    def crear_experimento(
-        self,
-        nombre: str,
-        fps: float,
-        observaciones: list[Observacion],
-        trayectorias: list[Trayectoria],
-    ) -> Experimento:
-        return Experimento(nombre, fps, observaciones, trayectorias)
-
-    def ejecutar(
-        self,
-        entrada: None,
-        contexto: ContextoPipeline,
-    ) -> list[Experimento]:
-        """Carga los experimentos indicados por la configuración."""
-
-        experimentos = self._cargar_experimentos(contexto.ruta_entrada)
-        return experimentos
-
-
-    def _cargar_experimentos(self, ruta_entrada: Path) -> list[Experimento]:
-        """Carga los experimentos disponibles en la ruta recibida."""
-
-        experimentos: list[Experimento] = []
-
-        for archivo in sorted(ruta_entrada.iterdir()):
-            if not archivo.is_file() or archivo.name.startswith("."):
-                continue
-
-            with archivo.open() as arch:
-                print("Archivo: ", nombre_experimento := arch.readline().split()[2])
-                print("FPS:     ", fps := float(arch.readline().split()[2]))
-                arch.readline()
-                arch.readline()
-
-                observaciones: list[Observacion] = []
-                descartadas = 0
-
-                for linea in arch:
-                    partes = linea.split()
-                    if not partes:
-                        continue
-                    try:
-                        observaciones.append(self.crear_observacion(partes))
-                    except (ValueError, IndexError):
-                        descartadas += 1
-
-                if descartadas:
-                    print("Filas descartadas:", descartadas)
-
-            # Las trayectorias se arman después, en PreparacionTrayectorias
-            experimentos.append(
-                self.crear_experimento(nombre_experimento, fps, observaciones, [])
+    def ejecutar(self, entrada: None, contexto: ContextoPipeline) -> ResultadoAnalisis:
+        archivos = sorted(
+            a for a in contexto.ruta_entrada.iterdir()
+            if a.is_file() and not a.name.startswith(".")
+        )
+        if not archivos:
+            raise FileNotFoundError(f"No hay archivos en {contexto.ruta_entrada}")
+        tablas = []
+        fps: dict[str, float] = {}
+        for archivo in archivos:
+            nombre, fps_archivo = self._leer_encabezado(archivo)
+            fps[nombre] = contexto.fps if contexto.fps is not None else fps_archivo
+            datos = pd.read_csv(
+                archivo, sep=r"\s+", comment="#", header=None, names=COLUMNAS
             )
+            datos.insert(0, "experimento", nombre)
+            tablas.append(datos)
+            print(f"{nombre}: {len(datos)} filas, {fps[nombre]} fps")
+        observaciones = pd.concat(tablas, ignore_index=True)
+        return ResultadoAnalisis(observaciones=observaciones, fps=fps)
 
-        return experimentos
+    def _leer_encabezado(self, archivo: Path) -> tuple[str, float]:
+        nombre, fps = archivo.stem, None
+        with archivo.open() as arch:
+            for linea in arch:
+                if not linea.startswith("#"):
+                    break
+                partes = linea[1:].split(":", 1)
+                if len(partes) == 2 and partes[0].strip() == "description":
+                    nombre = partes[1].strip()
+                if len(partes) == 2 and partes[0].strip() == "framerate":
+                    fps = float(partes[1])
+        if fps is None or fps <= 0:
+            raise ValueError(f"{archivo.name}: frecuencia de muestreo no válida")
+        return nombre, fps

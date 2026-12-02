@@ -1,73 +1,102 @@
-"""Etapa de preparación de observaciones y trayectorias."""
+import numpy as np
+import pandas as pd
 
-from math import isfinite
-
-from models.experimento import Experimento
-from models.observacion import Observacion
-from models.trayectoria import Trayectoria
+from models.resultado_analisis import ResultadoAnalisis
 from pipeline.contexto import ContextoPipeline
 from pipeline.etapa import EtapaPipeline
 
+CLAVE = ["experimento", "ID"]
 
-class PreparacionTrayectorias(EtapaPipeline[list[Experimento], list[Experimento]]):
-    """Agrupa validación, organización y reconstrucción de trayectorias."""
+
+class PreparacionTrayectorias(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]):
 
     def ejecutar(
-        self,
-        experimentos: list[Experimento],
-        contexto: ContextoPipeline,
-    ) -> list[Experimento]:
+        self, resultado: ResultadoAnalisis, contexto: ContextoPipeline
+    ) -> ResultadoAnalisis:
+        datos, validacion = self._validar(resultado.observaciones, contexto)
+        fps = datos["experimento"].map(resultado.fps).to_numpy()
+        datos["t"] = datos["FRAME"] / fps
+        self._derivar(datos, fps)
+        self._velocidad_centrada(datos, fps, contexto.ventana_velocidad)
+        validacion["fps"] = pd.Series(resultado.fps)
+        resultado.observaciones = datos
+        resultado.validacion = validacion.reset_index(names="experimento")
+        print(resultado.validacion.to_string(index=False))
+        return resultado
 
-        for exp in experimentos:
-            validas = self._validar_observaciones(exp.observaciones)
-            descartadas = len(exp.observaciones) - len(validas)
-            if descartadas:
-                print(f"{exp.nombre}: {descartadas} observaciones descartadas")
-            exp.observaciones = validas
-            exp.trayectorias = self._reconstruir_trayectorias(
-                self._organizar_observaciones(validas))
+    def _validar(
+        self, datos: pd.DataFrame, contexto: ContextoPipeline
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        previo = datos.shift(1)
+        mismo_exp = datos["experimento"] == previo["experimento"]
+        marcas = pd.DataFrame({
+            "experimento": datos["experimento"],
+            "fuera_de_orden": mismo_exp & (
+                (datos["ID"] < previo["ID"])
+                | ((datos["ID"] == previo["ID"]) & (datos["FRAME"] < previo["FRAME"]))
+            ),
+            "no_finitas": ~np.isfinite(datos[["X", "Y", "Z"]]).all(axis=1),
+            "duplicadas": datos.duplicated(["experimento", "ID", "FRAME"]),
+            "fuera_de_limites": ~(
+                datos["X"].between(*contexto.limites_x)
+                & datos["Y"].between(*contexto.limites_y)
+            ),
+        })
+        validacion = marcas.groupby("experimento").sum()
+        validacion.insert(0, "filas", marcas.groupby("experimento").size())
 
-        return experimentos
+        excluir = marcas[["no_finitas", "duplicadas", "fuera_de_limites"]].any(axis=1)
+        limpios = datos[~excluir].sort_values(["experimento", "ID", "FRAME"])
+        largo = limpios.groupby(CLAVE)["FRAME"].transform("size")
+        validacion["peatones"] = limpios.groupby("experimento")["ID"].nunique()
+        validacion["peatones_cortos"] = (
+            limpios[largo < 2].groupby("experimento")["ID"].nunique()
+        )
+        limpios = limpios[largo >= 2].reset_index(drop=True)
 
-    def _validar_observaciones(
-        self,
-        observaciones: list[Observacion],
-    ) -> list[Observacion]:
-        """Descarta observaciones con coordenadas nan o infinitas, y frames repetidos.
+        salto = limpios.groupby(CLAVE)["FRAME"].diff()
+        validacion["saltos_de_frame"] = (salto > 1).groupby(limpios["experimento"]).sum()
+        validacion["frames_faltantes"] = (
+            (salto - 1).clip(lower=0).groupby(limpios["experimento"]).sum()
+        )
+        validacion["intervalos_invalidos"] = (
+            (salto <= 0).groupby(limpios["experimento"]).sum()
+        )
+        validacion["filas_validas"] = limpios.groupby("experimento").size()
+        return limpios, validacion.fillna(0)
 
-        Si un peatón tiene dos observaciones en el mismo frame, se queda la primera.
-        """
-        finitas = [o for o in observaciones if all(map(isfinite, (o.x, o.y, o.z)))]
-        unicas: dict[tuple[int, int], Observacion] = {}
-        for observacion in finitas:
-            unicas.setdefault((observacion.id_peaton, observacion.frame), observacion)
-        return list(unicas.values())
+    def _derivar(self, datos: pd.DataFrame, fps: np.ndarray) -> None:
+        x = datos["X"].to_numpy()
+        y = datos["Y"].to_numpy()
+        frame = datos["FRAME"].to_numpy()
+        trayectoria = datos.groupby(CLAVE, sort=False).ngroup().to_numpy()
+        siguiente = trayectoria[1:] == trayectoria[:-1]
 
+        d = np.full(len(datos), np.nan)
+        dt = np.full(len(datos), np.nan)
+        d[:-1] = np.where(siguiente, np.hypot(np.diff(x), np.diff(y)), np.nan)
+        dt[:-1] = np.where(siguiente, np.diff(frame) / fps[:-1], np.nan)
+        v = d / dt
+        t_v = datos["t"].to_numpy() + dt / 2
 
-    def _organizar_observaciones(
-        self,
-        observaciones: list[Observacion],
-    ) -> dict[int, list[Observacion]]:
+        a = np.full(len(datos), np.nan)
+        a[:-1] = np.diff(v) / np.diff(t_v)
 
-        ordenadas: dict[int, list[Observacion]] = {}
+        datos["d"] = d
+        datos["dt"] = dt
+        datos["v"] = v
+        datos["t_v"] = t_v
+        datos["a"] = a
 
-        for observacion in observaciones:
-            if observacion.id_peaton not in ordenadas:
-                ordenadas[observacion.id_peaton] = []
-            ordenadas[observacion.id_peaton].append(observacion)
-
-        return {
-            id_peaton: sorted(observaciones_peaton, key=lambda o: o.frame)
-            for id_peaton, observaciones_peaton in ordenadas.items()
-        }
-
-    def _reconstruir_trayectorias(
-        self,
-        observaciones_organizadas: dict[int, list[Observacion]],
-    ) -> list[Trayectoria]:
-
-        trayectorias: list[Trayectoria] = []
-        for id_peaton, observaciones in observaciones_organizadas.items():
-            trayectorias.append(Trayectoria(id_peaton, observaciones))
-
-        return trayectorias
+    def _velocidad_centrada(
+        self, datos: pd.DataFrame, fps: np.ndarray, ventana: float
+    ) -> None:
+        datos["v_centrada"] = np.nan
+        for valor in np.unique(fps):
+            filas = fps == valor
+            m = max(1, round(valor * ventana / 2))
+            grupos = datos[filas].groupby(CLAVE, sort=False)[["X", "Y", "FRAME"]]
+            adelante, atras = grupos.shift(-m), grupos.shift(m)
+            distancia = np.hypot(adelante["X"] - atras["X"], adelante["Y"] - atras["Y"])
+            tiempo = (adelante["FRAME"] - atras["FRAME"]) / valor
+            datos.loc[filas, "v_centrada"] = distancia / tiempo
