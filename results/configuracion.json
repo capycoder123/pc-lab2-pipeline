@@ -1,0 +1,51 @@
+{
+  "ruta_entrada": "data",
+  "ruta_salida": "results",
+  "fps": null,
+  "limites_x": [
+    -5.6,
+    4.7
+  ],
+  "limites_y": [
+    0.0,
+    5.0
+  ],
+  "ancho_corredor": 5.0,
+  "linea_x": 0.0,
+  "area_x": [
+    -1.0,
+    1.0
+  ],
+  "area_y": [
+    0.0,
+    5.0
+  ],
+  "ventana_serie": 5.0,
+  "ventana_velocidad": 1.0,
+  "ventanas_suavizado": [
+    5,
+    25,
+    75
+  ],
+  "tamano_celda": 0.25,
+  "k_vecinos": 10,
+  "intervalo_modelo": 1.0,
+  "fraccion_prueba": 0.3,
+  "repeticiones_tiempo": 5,
+  "experimentos_destacados": [
+    "UNI_CORR_500_01",
+    "UNI_CORR_500_05",
+    "UNI_CORR_500_09"
+  ],
+  "fps_utilizados": {
+    "UNI_CORR_500_01": 25.0,
+    "UNI_CORR_500_02": 25.0,
+    "UNI_CORR_500_03": 25.0,
+    "UNI_CORR_500_04": 25.0,
+    "UNI_CORR_500_05": 25.0,
+    "UNI_CORR_500_06": 25.0,
+    "UNI_CORR_500_07": 25.0,
+    "UNI_CORR_500_08": 25.0,
+    "UNI_CORR_500_09": 25.0
+  }
+}
