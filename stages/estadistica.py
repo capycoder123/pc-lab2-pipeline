@@ -38,13 +38,13 @@ class EstadisticaVelocidades(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]
         return resultado
 
     def _atipicos(self, datos: pd.DataFrame) -> pd.DataFrame:
-        por_exp = datos.groupby("experimento")["v"]
-        q1 = por_exp.transform(lambda v: v.quantile(0.25))
-        q3 = por_exp.transform(lambda v: v.quantile(0.75))
+        cuartiles = datos.groupby("experimento")["v"].quantile([0.25, 0.75]).unstack()
+        q1 = datos["experimento"].map(cuartiles[0.25])
+        q3 = datos["experimento"].map(cuartiles[0.75])
         inferior = q1 - 1.5 * (q3 - q1)
         superior = q3 + 1.5 * (q3 - q1)
         datos["atipico"] = np.select(
-            [datos["v"] < inferior, datos["v"] > superior], ["bajo", "alto"], ""
+            [datos["v"] < inferior, datos["v"] > superior], ["bajo", "alto"], "normal"
         )
         trayectoria = datos.groupby(["experimento", "ID"])["t"]
         borde = (
@@ -75,7 +75,7 @@ class EstadisticaVelocidades(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]
         filas = []
         for k in ventanas:
             columna = f"v_media_{k}"
-            datos[columna] = grupos.transform(lambda v: v.rolling(k).mean())
+            datos[columna] = grupos.rolling(k).mean().droplevel([0, 1])
             diferencia = datos["v"] - datos[columna]
             por_trayectoria = datos.groupby(["experimento", "ID"], sort=False)
             resumen = pd.DataFrame({

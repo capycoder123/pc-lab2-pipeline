@@ -35,7 +35,7 @@ class PreparacionTrayectorias(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis
                 (datos["ID"] < previo["ID"])
                 | ((datos["ID"] == previo["ID"]) & (datos["FRAME"] < previo["FRAME"]))
             ),
-            "no_finitas": ~np.isfinite(datos[["X", "Y", "Z"]]).all(axis=1),
+            "no_numericas": ~np.isfinite(datos[["ID", "FRAME", "X", "Y", "Z"]]).all(axis=1),
             "duplicadas": datos.duplicated(["experimento", "ID", "FRAME"]),
             "fuera_de_limites": ~(
                 datos["X"].between(*contexto.limites_x)
@@ -45,8 +45,9 @@ class PreparacionTrayectorias(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis
         validacion = marcas.groupby("experimento").sum()
         validacion.insert(0, "filas", marcas.groupby("experimento").size())
 
-        excluir = marcas[["no_finitas", "duplicadas", "fuera_de_limites"]].any(axis=1)
-        limpios = datos[~excluir].sort_values(["experimento", "ID", "FRAME"])
+        excluir = marcas[["no_numericas", "duplicadas", "fuera_de_limites"]].any(axis=1)
+        limpios = datos[~excluir].astype({"ID": int, "FRAME": int})
+        limpios = limpios.sort_values(["experimento", "ID", "FRAME"])
         largo = limpios.groupby(CLAVE)["FRAME"].transform("size")
         validacion["peatones"] = limpios.groupby("experimento")["ID"].nunique()
         validacion["peatones_cortos"] = (
@@ -63,7 +64,7 @@ class PreparacionTrayectorias(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis
             (salto <= 0).groupby(limpios["experimento"]).sum()
         )
         validacion["filas_validas"] = limpios.groupby("experimento").size()
-        return limpios, validacion.fillna(0)
+        return limpios, validacion.fillna(0).astype(int)
 
     def _derivar(self, datos: pd.DataFrame, fps: np.ndarray) -> None:
         x = datos["X"].to_numpy()
@@ -73,6 +74,8 @@ class PreparacionTrayectorias(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis
         siguiente = trayectoria[1:] == trayectoria[:-1]
 
         d = np.full(len(datos), np.nan)
+        avance = np.full(len(datos), np.nan)
+        avance[:-1] = np.where(siguiente, np.abs(np.diff(x)), np.nan)
         dt = np.full(len(datos), np.nan)
         d[:-1] = np.where(siguiente, np.hypot(np.diff(x), np.diff(y)), np.nan)
         dt[:-1] = np.where(siguiente, np.diff(frame) / fps[:-1], np.nan)
@@ -81,12 +84,16 @@ class PreparacionTrayectorias(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis
 
         a = np.full(len(datos), np.nan)
         a[:-1] = np.diff(v) / np.diff(t_v)
+        t_a = np.full(len(datos), np.nan)
+        t_a[:-1] = (t_v[:-1] + t_v[1:]) / 2
 
         datos["d"] = d
         datos["dt"] = dt
         datos["v"] = v
+        datos["v_x"] = avance / dt
         datos["t_v"] = t_v
         datos["a"] = a
+        datos["t_a"] = np.where(np.isnan(a), np.nan, t_a)
 
     def _velocidad_centrada(
         self, datos: pd.DataFrame, fps: np.ndarray, ventana: float

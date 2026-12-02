@@ -14,8 +14,13 @@ class ComparacionExperimentos(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis
         est = resultado.estadisticas.set_index(["unidad", "experimento"])
         obs, peaton = est.loc["observacion"], est.loc["peaton"]
         validos = resultado.observaciones[resultado.observaciones["s10_valido"]]
+        individuales = resultado.individuales.groupby("experimento")
         resumen = pd.DataFrame({
             "peatones": peaton["n"],
+            "sentido": individuales.apply(
+                lambda d: "+X" if (d["x_final"] > d["x_inicial"]).mean() > 0.5 else "-X",
+                include_groups=False,
+            ),
             "v_media_obs": obs["media"],
             "v_mediana_obs": obs["mediana"],
             "v_desviacion_obs": obs["desviacion"],
@@ -23,6 +28,9 @@ class ComparacionExperimentos(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis
             "v_media_peaton": peaton["media"],
             "s10_medio": validos.groupby("experimento")["s10"].mean(),
             "s10_mediana": validos.groupby("experimento")["s10"].median(),
+            "porcentaje_con_detencion": 100 * individuales["cantidad_detenciones"].apply(
+                lambda c: (c > 0).mean()
+            ),
         })
         resumen = resumen.join(resultado.flujo.set_index("experimento")[
             ["densidad_media", "flujo", "flujo_por_ancho", "flujo_especifico"]
@@ -39,10 +47,10 @@ class ComparacionExperimentos(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis
             parametros.pivot(index="alcance", columns="parametro", values="valor")
             .add_prefix("weidmann_")
         )
-        prueba = resultado.metricas[resultado.metricas["conjunto"] == "prueba"]
+        excluido = resultado.metricas[resultado.metricas["conjunto"] == "experimento_excluido"]
         resumen = resumen.join(
-            prueba.pivot(index="alcance", columns="modelo", values="rmse")
-            .add_prefix("rmse_prueba_")
+            excluido.pivot(index="alcance", columns="modelo", values="rmse")
+            .add_prefix("rmse_excluido_")
         )
         resultado.resumen = resumen.reset_index(names="experimento")
         print(resultado.resumen.round(3).to_string(index=False))

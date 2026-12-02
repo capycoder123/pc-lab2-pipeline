@@ -31,8 +31,6 @@ def crear_parser() -> argparse.ArgumentParser:
                         help="Reemplaza la frecuencia de muestreo indicada en los archivos.")
     parser.add_argument("--k", type=int, default=10,
                         help="Cantidad de vecinos para el espaciamiento medio (por defecto: 10).")
-    parser.add_argument("--fraccion-prueba", type=float, default=0.3,
-                        help="Fracción final de cada experimento reservada para evaluar los modelos.")
     parser.add_argument("--repeticiones", type=int, default=5,
                         help="Repeticiones para medir tiempos de ejecución (por defecto: 5).")
     return parser
@@ -48,7 +46,6 @@ def main(argumentos: Sequence[str] | None = None) -> int:
         ruta_salida=configuracion.output,
         fps=configuracion.fps,
         k_vecinos=configuracion.k,
-        fraccion_prueba=configuracion.fraccion_prueba,
         repeticiones_tiempo=configuracion.repeticiones,
     )
     etapas = [

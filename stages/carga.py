@@ -24,8 +24,9 @@ class CargaExperimentos(EtapaPipeline[None, ResultadoAnalisis]):
             nombre, fps_archivo = self._leer_encabezado(archivo)
             fps[nombre] = contexto.fps if contexto.fps is not None else fps_archivo
             datos = pd.read_csv(
-                archivo, sep=r"\s+", comment="#", header=None, names=COLUMNAS
-            )
+                archivo, sep=r"\s+", comment="#", header=None, names=COLUMNAS,
+                on_bad_lines="warn",
+            ).apply(pd.to_numeric, errors="coerce")
             datos.insert(0, "experimento", nombre)
             tablas.append(datos)
             print(f"{nombre}: {len(datos)} filas, {fps[nombre]} fps")

@@ -16,6 +16,7 @@ class ResultadoAnalisis:
     suavizado: pd.DataFrame | None = None
     series: pd.DataFrame | None = None
     flujo: pd.DataFrame | None = None
+    zonas: pd.DataFrame | None = None
     ocupacion: dict[str, dict[str, np.ndarray]] = field(default_factory=dict)
     pares: pd.DataFrame | None = None
     parametros: pd.DataFrame | None = None

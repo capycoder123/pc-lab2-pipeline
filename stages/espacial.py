@@ -26,8 +26,31 @@ class AnalisisEspacial(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]):
             flujo.append(self._flujo(nombre, exp, en_area[exp.index], cruces.get(nombre), fps, area, contexto))
             resultado.ocupacion[nombre] = self._ocupacion(exp, contexto)
         resultado.series = pd.concat(series, ignore_index=True)
+        resultado.zonas = self._zonas(datos, resultado.fps, contexto.ancho_zona)
         resultado.flujo = pd.DataFrame(flujo)
         return resultado
+
+    def _zonas(self, datos: pd.DataFrame, fps: dict[str, float], ancho: float) -> pd.DataFrame:
+        clave = ["experimento", "ID"]
+        conteo = (
+            datos.assign(zona=np.floor(datos["X"] / ancho).astype(int))
+            .groupby(clave + ["zona"]).size().rename("frames").reset_index()
+        )
+        zonas = conteo.groupby(clave)["zona"]
+        internas = conteo[
+            (conteo["zona"] > zonas.transform("min")) & (conteo["zona"] < zonas.transform("max"))
+        ]
+        tiempo = internas["frames"] / internas["experimento"].map(fps)
+        tabla = (
+            internas.assign(tiempo=tiempo, velocidad=ancho / tiempo)
+            .groupby(["experimento", "zona"])
+            .agg(peatones=("ID", "size"), velocidad_media=("velocidad", "mean"),
+                 tiempo_medio=("tiempo", "mean"))
+            .reset_index()
+        )
+        tabla.insert(1, "x_desde", tabla["zona"] * ancho)
+        tabla.insert(2, "x_hasta", (tabla["zona"] + 1) * ancho)
+        return tabla.drop(columns="zona")
 
     def _cruces(self, datos: pd.DataFrame, linea_x: float) -> dict[str, np.ndarray]:
         lado = datos["X"] >= linea_x
@@ -103,6 +126,7 @@ class AnalisisEspacial(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]):
         )
         densidad = personas.mean() / area
         velocidad = exp.loc[en_area & periodo, "v"].mean()
+        velocidad_x = exp.loc[en_area & periodo, "v_x"].mean()
         flujo = len(cruces) / duracion
         return {
             "experimento": nombre,
@@ -114,6 +138,8 @@ class AnalisisEspacial(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]):
             "densidad_maxima": personas.max() / area,
             "velocidad_media_area": velocidad,
             "flujo_especifico": densidad * velocidad,
+            "velocidad_x_area": velocidad_x,
+            "flujo_especifico_x": densidad * velocidad_x,
         }
 
     def _ocupacion(self, exp: pd.DataFrame, contexto: ContextoPipeline) -> dict[str, np.ndarray]:

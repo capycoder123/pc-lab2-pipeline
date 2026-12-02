@@ -20,12 +20,33 @@ class Modelo(ABC):
     @abstractmethod
     def inicial(self, s: np.ndarray, v: np.ndarray) -> tuple[list[float], tuple]: ...
 
-    def ajustar(self, s: np.ndarray, v: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        p0, limites = self.inicial(s, v)
-        theta, covarianza = curve_fit(self.funcion, s, v, p0=p0, bounds=limites, maxfev=20000)
-        inferior, superior = np.broadcast_to(limites[0], theta.shape), np.broadcast_to(limites[1], theta.shape)
+    def ajustar(self, s: np.ndarray, v: np.ndarray) -> pd.DataFrame:
+        p0, (inferior, superior) = self.inicial(s, v)
+        inferior = np.broadcast_to(inferior, len(p0)).astype(float)
+        superior = np.broadcast_to(superior, len(p0)).astype(float)
+        try:
+            theta, covarianza = curve_fit(
+                self.funcion, s, v, p0=p0, bounds=(inferior, superior), maxfev=20000
+            )
+        except (RuntimeError, ValueError) as error:
+            print(f"Ajuste {self.nombre} sin convergencia: {error}")
+            return pd.DataFrame({"parametro": self.parametros, "valor": np.nan})
+        error = np.sqrt(np.diag(covarianza))
+        ic_inferior, ic_superior = theta - 1.96 * error, theta + 1.96 * error
         en_limite = np.isclose(theta, inferior, atol=1e-4) | np.isclose(theta, superior, atol=1e-4)
-        return theta, covarianza, en_limite
+        ic_valido = (
+            np.isfinite(error) & ~en_limite.any()
+            & (ic_inferior >= inferior) & (ic_superior <= superior)
+        )
+        return pd.DataFrame({
+            "parametro": self.parametros,
+            "valor": theta,
+            "en_limite": en_limite,
+            "error_estandar": error,
+            "ic95_inferior": ic_inferior,
+            "ic95_superior": ic_superior,
+            "ic_valido": ic_valido,
+        })
 
 
 class ModeloLineal(Modelo):
@@ -72,32 +93,41 @@ class ModeladoEspaciamiento(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis])
         pares = self._pares(resultado, contexto)
         parametros, evaluacion = [], []
         alcances = [("todos", pares)] + list(pares.groupby("experimento"))
-        for alcance, datos in alcances:
-            ajuste = datos[datos["conjunto"] == "ajuste"]
-            for modelo in self.modelos:
-                theta, covarianza, en_limite = modelo.ajustar(
-                    ajuste["s10"].to_numpy(), ajuste["v"].to_numpy()
-                )
-                parametros += self._parametros(alcance, modelo, theta, covarianza, en_limite)
-                estimado = modelo.funcion(datos["s10"].to_numpy(), *theta)
+        for modelo in self.modelos:
+            for alcance, datos in alcances:
+                ajuste = modelo.ajustar(datos["s10"].to_numpy(), datos["v"].to_numpy())
+                parametros.append(ajuste.assign(alcance=alcance, modelo=modelo.nombre))
+                estimado = modelo.funcion(datos["s10"].to_numpy(), *ajuste["valor"])
+                evaluacion.append({
+                    "alcance": alcance, "modelo": modelo.nombre, "conjunto": "ajuste",
+                    **metricas(datos["v"].to_numpy(), estimado),
+                })
                 if alcance == "todos":
                     pares[f"v_{modelo.nombre}"] = estimado
                     pares[f"residuo_{modelo.nombre}"] = pares["v"] - estimado
-                for conjunto in ("ajuste", "prueba"):
-                    filas = (datos["conjunto"] == conjunto).to_numpy()
-                    if filas.sum() < 2:
-                        continue
-                    evaluacion.append({
-                        "alcance": alcance, "modelo": modelo.nombre, "conjunto": conjunto,
-                        **metricas(datos["v"].to_numpy()[filas], estimado[filas]),
-                    })
+            pares[f"v_{modelo.nombre}_validacion"] = self._validacion_cruzada(pares, modelo)
+            for alcance, datos in alcances:
+                evaluacion.append({
+                    "alcance": alcance, "modelo": modelo.nombre, "conjunto": "experimento_excluido",
+                    **metricas(datos["v"].to_numpy(), pares.loc[datos.index, f"v_{modelo.nombre}_validacion"].to_numpy()),
+                })
         resultado.pares = pares
-        resultado.parametros = pd.DataFrame(parametros)
+        resultado.parametros = pd.concat(parametros, ignore_index=True)[
+            ["alcance", "modelo", "parametro", "valor", "en_limite", "error_estandar",
+             "ic95_inferior", "ic95_superior", "ic_valido"]
+        ]
         resultado.metricas = pd.DataFrame(evaluacion)
-        todos = resultado.metricas[resultado.metricas["alcance"] == "todos"]
         print(resultado.parametros[resultado.parametros["alcance"] == "todos"].to_string(index=False))
-        print(todos.to_string(index=False))
+        print(resultado.metricas[resultado.metricas["alcance"] == "todos"].to_string(index=False))
         return resultado
+
+    def _validacion_cruzada(self, pares: pd.DataFrame, modelo: Modelo) -> pd.Series:
+        prediccion = pd.Series(np.nan, index=pares.index)
+        for nombre in pares["experimento"].unique():
+            prueba = pares["experimento"] == nombre
+            ajuste = modelo.ajustar(pares.loc[~prueba, "s10"].to_numpy(), pares.loc[~prueba, "v"].to_numpy())
+            prediccion[prueba] = modelo.funcion(pares.loc[prueba, "s10"].to_numpy(), *ajuste["valor"])
+        return prediccion
 
     def _pares(self, resultado: ResultadoAnalisis, contexto: ContextoPipeline) -> pd.DataFrame:
         datos = resultado.observaciones
@@ -109,34 +139,4 @@ class ModeladoEspaciamiento(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis])
             & (datos["FRAME"] % paso == 0)
         )
         pares = datos.loc[seleccion, ["experimento", "ID", "FRAME", "t", "X", "Y", "s10", "v_centrada"]]
-        pares = pares.rename(columns={"v_centrada": "v"}).reset_index(drop=True)
-
-        entrada = resultado.individuales.set_index(["experimento", "ID"])["t_inicial"]
-        t_entrada = entrada.reindex(pd.MultiIndex.from_frame(pares[["experimento", "ID"]])).to_numpy()
-        corte = entrada.groupby("experimento").quantile(1 - contexto.fraccion_prueba)
-        pares["conjunto"] = np.where(
-            t_entrada >= pares["experimento"].map(corte).to_numpy(), "prueba", "ajuste"
-        )
-        return pares
-
-    def _parametros(
-        self,
-        alcance: str,
-        modelo: Modelo,
-        theta: np.ndarray,
-        covarianza: np.ndarray,
-        en_limite: np.ndarray,
-    ) -> list[dict[str, float | str]]:
-        errores = np.sqrt(np.diag(covarianza))
-        valido_ajuste = not en_limite.any()
-        filas = []
-        for nombre, valor, error, limite in zip(modelo.parametros, theta, errores, en_limite):
-            valido = bool(np.isfinite(error)) and valido_ajuste
-            filas.append({
-                "alcance": alcance, "modelo": modelo.nombre, "parametro": nombre,
-                "valor": valor, "en_limite": bool(limite),
-                "error_estandar": error if valido else np.nan,
-                "ic95_inferior": valor - 1.96 * error if valido else np.nan,
-                "ic95_superior": valor + 1.96 * error if valido else np.nan,
-            })
-        return filas
+        return pares.rename(columns={"v_centrada": "v"}).reset_index(drop=True)

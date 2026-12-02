@@ -10,8 +10,8 @@ from pipeline.contexto import ContextoPipeline
 from pipeline.etapa import EtapaPipeline
 
 COLUMNAS_PROCESADAS = [
-    "experimento", "ID", "FRAME", "t", "X", "Y", "d", "dt", "v", "t_v", "a",
-    "v_centrada", "atipico", "s10", "s10_valido",
+    "experimento", "ID", "FRAME", "t", "X", "Y", "d", "dt", "v", "v_x", "t_v", "a",
+    "t_a", "v_centrada", "atipico", "s10", "s10_valido",
 ]
 
 
@@ -39,6 +39,7 @@ class ExportacionResultados(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis])
             "suavizado.csv": resultado.suavizado,
             "series_tiempo.csv": resultado.series,
             "flujo_densidad.csv": resultado.flujo,
+            "resultados_zonas.csv": resultado.zonas,
             "ocupacion_celdas.csv": self._ocupacion(resultado),
             "pares_modelo.csv": resultado.pares,
             "parametros_modelos.csv": resultado.parametros,

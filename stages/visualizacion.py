@@ -70,12 +70,14 @@ class Visualizacion(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]):
             eje.axvline(contexto.linea_x, color="k", ls="--", lw=1, label="Línea de flujo")
             eje.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, ec="red", lw=1.2,
                                     label="Área de densidad"))
-            eje.set_title(f"{etiqueta(nombre)}: {len(muestra)} de {len(ids)} peatones")
+            avance = (datos.groupby("ID")["X"].last() > datos.groupby("ID")["X"].first()).mean() > 0.5
+            sentido = "avance hacia +X →" if avance else "← avance hacia −X"
+            eje.set_title(f"{etiqueta(nombre)}: {len(muestra)} de {len(ids)} peatones ({sentido})")
             eje.set_ylabel("Y (m)")
             eje.set_xlim(*contexto.limites_x)
             eje.set_ylim(*contexto.limites_y)
             eje.set_aspect("equal")
-            eje.set_xlabel("X (m), sentido de avance →")
+            eje.set_xlabel("X (m)")
             eje.legend(loc="upper right", fontsize=7)
         figura.suptitle("Trayectorias espaciales")
         return figura
@@ -198,14 +200,14 @@ class Visualizacion(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]):
     def _flujo(self, resultado, contexto, destacados) -> plt.Figure:
         series = resultado.series
         figura, ejes = plt.subplots(2, 2, figsize=(13, 8), layout="constrained")
-        colores = plt.cm.viridis(np.linspace(0, 0.95, series["experimento"].nunique()))
+        colores = plt.cm.tab10(np.arange(series["experimento"].nunique()))
         for color, (nombre, serie) in zip(colores, series.groupby("experimento")):
             serie = serie[serie["duracion"] >= contexto.ventana_serie * 0.99]
             t = serie["tiempo_inicio"] - serie["tiempo_inicio"].min()
             ejes[0, 0].plot(t, serie["densidad"], color=color, label=etiqueta(nombre))
             ejes[0, 1].plot(t, serie["velocidad_media"], color=color)
             ejes[1, 0].plot(t, serie["flujo"], color=color)
-            ejes[1, 1].scatter(serie["densidad"], serie["flujo_especifico"], color=color, s=10)
+            ejes[1, 1].scatter(serie["densidad"], serie["flujo_especifico"], color=color, s=10, label=etiqueta(nombre))
             ejes[1, 1].scatter(serie["densidad"], serie["flujo_por_ancho"], color=color, s=10, marker="x")
         ejes[0, 0].set_ylabel("Densidad ρ (personas/m²)")
         ejes[0, 1].set_ylabel("Rapidez media en el área (m/s)")
@@ -219,5 +221,6 @@ class Visualizacion(EtapaPipeline[ResultadoAnalisis, ResultadoAnalisis]):
         ejes[1, 1].set_xlabel("Densidad ρ (personas/m²)")
         ejes[1, 1].set_ylabel("Flujo específico (personas/(m·s))")
         ejes[1, 1].set_title("Diagrama fundamental: ● q = ρ·v,  × J/b")
+        ejes[1, 1].legend(fontsize=7, ncol=3)
         figura.suptitle("Flujo, densidad y velocidad en el tiempo")
         return figura
